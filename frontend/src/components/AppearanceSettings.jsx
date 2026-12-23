@@ -637,6 +637,7 @@ export default function AppearanceSettings() {
         existingIds={existingIds}
         onInstall={handleInstallPack}
         onClose={() => setPackModalOpen(false)}
+        bankStorageKey="fv:pack-bank-url"
       />
     )}
     </>
