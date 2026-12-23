@@ -8,6 +8,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import threading
 
 from PIL import Image, ImageOps
 
@@ -16,6 +17,12 @@ import config
 WIDTH = 480
 MAX_HEIGHT = 1200      # 9:16 at WIDTH is 853; taller panoramas get cropped by the grid anyway
 QUALITY = 82
+# Bound concurrent thumbnail generation (Pillow + ffmpeg) so a burst of grid
+# requests doesn't spawn dozens of decoders at once and exhaust RAM.
+MAX_WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
+_sem = threading.Semaphore(MAX_WORKERS)
+_inflight_lock = threading.Lock()
+_inflight = {}         # out path -> threading.Event
 # The formats a downloaded picture is opened as. Pillow picks one by content,
 # not by name: without this an EPS saved as .jpg is rendered by Ghostscript.
 FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "AVIF")
@@ -67,6 +74,7 @@ def _fresh(out, src):
 
 def _save_image(src, out):
     with open_image(src) as img:
+        img.draft("RGB", (MAX_HEIGHT, MAX_HEIGHT))
         img = ImageOps.exif_transpose(img)
         img.thumbnail((WIDTH, MAX_HEIGHT))
         if img.mode != "RGB":
@@ -98,7 +106,7 @@ def _video_frame(src, out, ffmpeg):
     try:
         for seek in ("1", "0"):
             r = subprocess.run(
-                [ffmpeg, "-loglevel", "error", "-y", "-ss", seek, "-i", src,
+                [ffmpeg, "-loglevel", "error", "-threads", "2", "-y", "-ss", seek, "-i", src,
                  "-frames:v", "1", frame],
                 capture_output=True, timeout=30,
             )
@@ -115,9 +123,7 @@ def _video_frame(src, out, ffmpeg):
             pass
 
 
-def thumb_for(data_dir, row):
-    """Path to a cached thumbnail for a media row, or None if none can be made."""
-    out = _cache_path(data_dir, row["path"])
+def _make_thumb(out, row):
     if row["kind"] == "image" or row["poster_path"]:
         src = row["poster_path"] or row["path"]
         if _fresh(out, src):
@@ -143,6 +149,34 @@ def thumb_for(data_dir, row):
     config.make_private_dir(os.path.dirname(failed))
     open(failed, "w").close()
     return None
+
+
+def thumb_for(data_dir, row):
+    """Path to a cached thumbnail for a media row, or None if none can be made."""
+    out = _cache_path(data_dir, row["path"])
+    src = row["poster_path"] or row["path"]
+    if _fresh(out, src):
+        return out
+    # Deduplicate concurrent requests for the same thumbnail and bound parallel decoders.
+    while True:
+        with _inflight_lock:
+            wait = _inflight.get(out)
+            if wait is None:
+                ev = threading.Event()
+                _inflight[out] = ev
+                break
+        wait.wait()
+        if _fresh(out, src):
+            return out
+        if row["kind"] != "image" and not row["poster_path"] and _fresh(out + ".failed", row["path"]):
+            return None
+    try:
+        with _sem:
+            return _make_thumb(out, row)
+    finally:
+        with _inflight_lock:
+            _inflight.pop(out, None)
+            ev.set()
 
 
 def cached(data_dir, row):

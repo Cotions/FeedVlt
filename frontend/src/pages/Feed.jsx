@@ -37,6 +37,12 @@ const SUMMARY_DELAY = 250;
 // The post opened from each Feed history entry (location.key → post id):
 // Back focuses its card again (#149).
 const OPENED = new Map();
+const OPENED_MAX = 50;
+function rememberOpened(key, id) {
+  OPENED.delete(key);
+  OPENED.set(key, id);
+  while (OPENED.size > OPENED_MAX) OPENED.delete(OPENED.keys().next().value);
+}
 const postKey = p => p.id;
 
 export default function Feed() {
@@ -179,10 +185,10 @@ export default function Feed() {
     if (sel.active) return;
     const card = e.target.closest?.(":is(a.post-cover, a.post-textbody, a.post-excerpt)")?.closest(".post-card");
     if (!card) return;
-    OPENED.set(location.key, card.dataset.postId);
+    rememberOpened(location.key, card.dataset.postId);
     // The post page steps along the loaded posts; Back lands on the last one shown.
     const key = location.key;
-    setBrowse(posts, postPath, id => OPENED.set(key, String(id)), result.total);
+    setBrowse(posts, postPath, id => rememberOpened(key, String(id)), result.total);
   }
   const selectedBytes = selectedPosts.reduce((n, p) => n + (p.bytes || 0), 0);
   // Text-only posts have none: their dialog says no "(0 media, 0 B)".

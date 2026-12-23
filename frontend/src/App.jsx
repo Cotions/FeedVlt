@@ -527,7 +527,7 @@ export default function App() {
     <ProfilesContext.Provider value={profilesCtx}>
     <SearchContext.Provider value={searchCtx}>
     <QuickAddContext.Provider value={openQuickAdd}>
-      <CyberBackground />
+      <CyberBackground occludeSelector=".review-stage, .carousel-stage" minFrameMs={32} />
       <ScrollManager />
       <header ref={headerRef}>
         <button

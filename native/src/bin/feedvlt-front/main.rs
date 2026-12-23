@@ -181,6 +181,7 @@ fn main() {
                 });
                 let _ = http1::Builder::new()
                     .timer(TokioTimer::new())
+                    .header_read_timeout(std::time::Duration::from_secs(30))
                     .keep_alive(true)
                     .serve_connection(TokioIo::new(stream), svc)
                     .await;

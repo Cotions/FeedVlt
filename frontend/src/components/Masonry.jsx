@@ -8,8 +8,8 @@ import { columnCount, columnWidth, place, positions, visibleKeys } from "../lib/
    the viewport (plus the focused card, so keyboard focus never drops to
    <body>) stay mounted in the DOM — freeing off-screen <img> bitmaps and
    <Video> decoders as the user scrolls deep into a feed. */
-const WINDOW_FROM = 80;
-const OVERSCAN = 1000;
+const WINDOW_FROM = 40;
+const OVERSCAN = 600;
 const BAND_STEP = 200;
 
 function readNumber(style, name, fallback) {

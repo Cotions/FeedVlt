@@ -17,7 +17,10 @@ function MissingMedia({ item, label = "File missing on disk" }) {
 
 function Slide({ item, alt, active, onSize }) {
   const [failed, setFailed] = useState(false);
+  const [activated, setActivated] = useState(active);
   const videoRef = useRef(null);
+
+  if (active && !activated) setActivated(true);
 
   // Leaving a slide stops its video, so two never play over each other.
   useEffect(() => {
@@ -34,7 +37,7 @@ function Slide({ item, alt, active, onSize }) {
         src={item.url}
         poster={item.poster_url || undefined}
         controls
-        preload="metadata"
+        preload={activated ? "metadata" : "none"}
         playsInline
         aria-label={alt}
         onLoadedMetadata={e => onSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}

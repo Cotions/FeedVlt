@@ -149,7 +149,7 @@ function TrashEntry({ entry: e, index, selectMode, selected, onToggle, onRestore
     >
       <Tile className="big-file-link" {...(opens ? { to: postPath(e), title: partial && state !== "restored" ? "Open the rest of the post" : "Open the post", "aria-label": `Open ${who}'s post` } : {})}>
         {e.thumb_url && !broken ? (
-          <img src={e.thumb_url} alt="" loading="lazy" onError={() => setBroken(true)} />
+          <img src={e.thumb_url} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
         ) : (
           <span className="big-file-ph"><Icon name={e.kind === "video" ? "play" : "image"} size={26} /></span>
         )}
