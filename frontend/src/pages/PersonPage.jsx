@@ -30,7 +30,7 @@ import PersonProfiles from "../components/PersonProfiles";
 import PostCard from "../components/PostCard";
 import ProfileEffect from "../components/ProfileEffect";
 import ProfileEffectMenu from "../components/ProfileEffectMenu";
-import { resolveEffect, useEffectPrefs } from "../lib/profileEffects";
+import { creatorCardStyle, resolveCreatorColor, resolveEffect, useEffectPrefs } from "../lib/profileEffects";
 import { useUnsaved } from "../lib/unsaved";
 
 // Their newest posts on the page: two rows at most (index.css .person-posts-grid).
@@ -293,8 +293,8 @@ export default function PersonPage() {
       <div className="card person-page">
         {/* Who they are: picture, main handle, About and what the ⋯
             menu's switches are set to, then their numbers and accounts. */}
-        <section className="person-banner" aria-label={`About ${p.name}`}>
-          {effectId && <ProfileEffect effect={effectId} seed={p.name} />}
+        <section className="person-banner" aria-label={`About ${p.name}`} style={creatorCardStyle(effectPrefs, p.id)}>
+          {effectId && <ProfileEffect effect={effectId} seed={p.name} color={resolveCreatorColor(effectPrefs, p.id)} />}
           {effectPrefs.enabled && <ProfileEffectMenu artistKey={p.id} prefs={effectPrefs} />}
           <div className="person-banner-top">
             <button type="button" className="person-banner-pic" onClick={() => setPicture(true)}

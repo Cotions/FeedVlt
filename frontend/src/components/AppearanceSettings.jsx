@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "./Icon";
 import EffectStudio from "./EffectStudio";
 import PackImportModal from "./PackImportModal";
+import { getPeople } from "../lib/api";
 import "vlt-ui/styles/pack.css";
 import {
   PRESETS, ROLES, DEFAULT_THEME_ID, PHOSPHOR_PINS, applyTheme, getActiveId, getActiveTheme,
   getCustomThemes, palette, saveCustomThemes, setActiveTheme, themeColors,
 } from "../lib/theme";
 import {
-  useEffectPrefs, getAllEffects, getAllBackgrounds, getBackgroundById, getEffectById,
+  useEffectPrefs, getAllEffects, getBackgroundById, getEffectById,
   setEffectsEnabled, setFallbackEffect,
   saveCustomEffect, deleteCustomEffect,
   setActiveBackground, saveCustomBackground, deleteCustomBackground,
@@ -18,7 +19,6 @@ import {
 } from "../lib/effectBuiltins";
 import {
   downloadPackFile, exportBundlePack, exportEffectPack, exportThemePack,
-  isPresetThemeId, resolveUniqueId,
 } from "../lib/vltPack";
 
 // Which palette variable each pinnable role shows when left on auto.
@@ -169,8 +169,7 @@ function ProfileEffectsCard() {
   }
 
   async function handleSave(draft) {
-    const saved = await saveCustomEffect(draft);
-    if (!draft.id && prefs.enabled) setFallbackEffect(saved.id);
+    await saveCustomEffect(draft);
     setStudio(null);
   }
 
@@ -297,7 +296,7 @@ function ProfileEffectsCard() {
       )}
 
       <p className="page-lede theme-note">
-        Pick a different effect for one creator with the sparkle button on their banner, or duplicate any effect to tweak its HTML, CSS, and JS live.
+        Pick a different effect or color for one creator with the sparkle button on their banner, or duplicate any effect to tweak its HTML, CSS, and JS live.
         {picked > 0 && ` ${picked} creator${picked === 1 ? " has" : "s have"} their own pick.`}
       </p>
 
@@ -436,6 +435,11 @@ function AppBackgroundCard() {
   );
 }
 
+// Creators with a banner to put an effect on.
+async function loadCreators() {
+  return (await getPeople()).map(p => ({ key: p.id, name: p.name }));
+}
+
 /* Settings → Appearance: preset and custom accent themes, per browser. */
 export default function AppearanceSettings() {
   const prefs = useEffectPrefs();
@@ -484,59 +488,10 @@ export default function AppearanceSettings() {
     if (activeId === theme.id) pick(PRESETS[0]);
   }
 
-  function installThemeItem(item, collisionMode, activate) {
-    const stored = getCustomThemes();
-    const taken = new Set([...PRESETS.map(p => p.id), ...stored.map(t => t.id)]);
-    const id = isPresetThemeId(item.id) || (collisionMode === "copy" && stored.some(t => t.id === item.id))
-      ? resolveUniqueId(item.id, taken)
-      : item.id;
-    const nextTheme = { ...item, id };
-    const list = stored.some(c => c.id === id)
-      ? stored.map(c => (c.id === id ? nextTheme : c))
-      : [...stored, nextTheme];
-    if (!saveCustomThemes(list)) {
-      throw new Error("This browser did not let FeedVlt save the theme (storage full or blocked).");
-    }
+  // Installed themes, and an app theme switched from the Style Bank.
+  function rereadThemes() {
     setCustom(getCustomThemes());
-    if (activate) pick(nextTheme);
-  }
-
-  async function installEffectItem(item, kind, collisionMode, activate) {
-    const existingList = kind === "background" ? getAllBackgrounds(prefs) : getAllEffects(prefs);
-    const builtinIds = new Set((kind === "background" ? BUILTIN_BACKGROUNDS : BUILTIN_EFFECTS).map(x => x.id));
-    const customIds = new Set((kind === "background" ? (prefs.custom_backgrounds || []) : (prefs.custom || [])).map(x => x.id));
-    const taken = new Set(existingList.map(x => x.id));
-    const id = builtinIds.has(item.id) || (collisionMode === "copy" && customIds.has(item.id))
-      ? resolveUniqueId(item.id, taken)
-      : item.id;
-    const draft = { id, name: item.name, hint: item.hint || "", html: item.html || "", css: item.css || "", js: item.js || "" };
-    if (kind === "background") {
-      await saveCustomBackground(draft, { activate });
-    } else {
-      const saved = await saveCustomEffect(draft);
-      if (activate) {
-        setEffectsEnabled(true);
-        setFallbackEffect(saved.id);
-      }
-    }
-  }
-
-  async function handleInstallPack(pack, { collisionMode, activate }) {
-    if (pack.kind === "theme") {
-      installThemeItem({ id: pack.id, name: pack.name, ...pack.payload }, collisionMode, activate);
-    } else if (pack.kind === "profile-effect" || pack.kind === "background") {
-      await installEffectItem({ id: pack.id, name: pack.name, hint: pack.hint, ...pack.payload }, pack.kind, collisionMode, activate);
-    } else if (pack.kind === "bundle") {
-      if (pack.payload.theme) {
-        installThemeItem(pack.payload.theme, collisionMode, activate);
-      }
-      if (pack.payload.background) {
-        await installEffectItem(pack.payload.background, "background", collisionMode, activate);
-      }
-      if (pack.payload.profileEffect) {
-        await installEffectItem(pack.payload.profileEffect, "profile-effect", collisionMode, activate);
-      }
-    }
+    setActiveId(getActiveId());
   }
 
   function handleExportBundle() {
@@ -635,7 +590,9 @@ export default function AppearanceSettings() {
     {packModalOpen && (
       <PackImportModal
         existingIds={existingIds}
-        onInstall={handleInstallPack}
+        onChange={rereadThemes}
+        loadCreators={loadCreators}
+        entityLabel="creator"
         onClose={() => setPackModalOpen(false)}
         bankStorageKey="fv:pack-bank-url"
       />

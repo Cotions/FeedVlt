@@ -300,7 +300,7 @@ A **full post** (`GET /api/posts/<platform>/<post_id>`) adds:
 | POST | `/api/save/capture` | `multipart/form-data` with JSON `meta`, one or more `file` media uploads, and optional `poster_<n>` thumbnails: saves one browser-captured Instagram, RedGifs, Reddit, X, or Bluesky post directly without invoking a downloader (used by the userscript). Each file is checked by its first bytes; a `poster_<n>` is kept only when it is an image and `n` is a file's number (1 to 20), else ignored. The whole request is at most 1 GB and 48 parts (each file at most 250 MB), or 413 `{ "ok": false, "error": "the request body is too large" }` before anything is saved |
 | POST | `/api/quit` | stops the backend |
 | GET | `/api/profile-effects` | active profile effects & background preferences, custom effects, and custom backgrounds |
-| PUT | `/api/profile-effects` | updates profile effects & background preferences |
+| PUT | `/api/profile-effects` | updates profile effects & background preferences: `enabled`, `fallback`, `background`, and per person `artist` (their id) with `effect` and/or `color` (`#rrggbb`, or null to follow the app theme) and `color_whole` (repaint the whole effect, the default, or only its app-colored parts) |
 | GET | `/api/profile-effects/agent` | compact summary of effects and backgrounds for agent/MCP use |
 | POST | `/api/profile-effects/custom` | creates or updates a custom profile effect |
 | DELETE | `/api/profile-effects/custom/<eid>` | deletes a custom profile effect |
