@@ -295,7 +295,7 @@ export default function PersonPage() {
             menu's switches are set to, then their numbers and accounts. */}
         <section className="person-banner" aria-label={`About ${p.name}`} style={creatorCardStyle(effectPrefs, p.id)}>
           {effectId && <ProfileEffect effect={effectId} seed={p.name} color={resolveCreatorColor(effectPrefs, p.id)} />}
-          {effectPrefs.enabled && <ProfileEffectMenu artistKey={p.id} prefs={effectPrefs} />}
+          {effectPrefs.enabled && <ProfileEffectMenu artistKey={p.id} name={p.name} prefs={effectPrefs} />}
           <div className="person-banner-top">
             <button type="button" className="person-banner-pic" onClick={() => setPicture(true)}
                     title={p.avatar ? "Change their picture" : "Add a picture"} aria-label={p.avatar ? "Change picture" : "Add picture"}>
