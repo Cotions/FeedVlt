@@ -3,6 +3,7 @@
 Run from source with ./run.sh, or directly: python backend/app.py
 """
 import atexit
+import functools
 import gzip
 import io
 import mimetypes
@@ -61,6 +62,7 @@ import sync
 import thumbs
 import trash
 import trash_history
+import updater
 import userdata
 from parsers import yt_dlp
 
@@ -142,8 +144,8 @@ FOREIGN_LINK = "from another site, a link is saved with a url and a title only, 
 # userscript sends none: what it saves goes to the active profile.
 PROFILE_HEADER = "X-FeedVlt-Profile"
 PROFILE_SWITCHED = "another profile is active now; reload the page"
-# Fine from any tab: the switch itself, and quitting.
-PROFILE_FREE = frozenset({"activate_profile", "quit_app"})
+# Fine from any tab: the switch itself, quitting, and updating the app.
+PROFILE_FREE = frozenset({"activate_profile", "quit_app", "update_check", "update_install", "update_settings"})
 
 
 def _host_only(host_header):
@@ -3470,17 +3472,74 @@ def preview_custom_background(bid):
     return _effect_page(html)
 
 
+def _stop_work():
+    """Make it safe for the process to end without its atexit handlers, by a
+    quit or an update: no job runs, the user data is written, and the front
+    server is gone, and with it its hold on the port."""
+    _stopping.set()
+    scheduler.stop()
+    jobs.shutdown()
+    userdata.flush()
+    if _front is not None:
+        _front.stop()
+
+
 @app.post("/api/quit")
 def quit_app():
     def stop():
-        scheduler.stop()                       # os._exit skips atexit
-        jobs.shutdown()
-        userdata.flush()
+        _stop_work()
         os._exit(0)
 
     threading.Timer(0.3, stop).start()
     print("[api] Shutdown requested from the dashboard")
     return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Updates (updater.py): the installed binary replaces itself with a release
+# ---------------------------------------------------------------------------
+
+@functools.cache
+def _updater():
+    return updater.Updater(
+        name="FeedVlt", repo="Cotions/FeedVlt", version=config.__version__,
+        # Beside the config and named after it, so a second instance keeps its own.
+        state_path=os.path.splitext(config.config_path())[0] + ".updates.json",
+        before_restart=_stop_work, no_browser_env="FEEDVLT_NO_BROWSER",
+    )
+
+
+@app.get("/api/update")
+def update_status():
+    return jsonify(_updater().status())
+
+
+@app.post("/api/update/check")
+def update_check():
+    try:
+        _updater().check()
+    except updater.UpdateError as e:
+        return jsonify({**_updater().status(), "ok": False, "error": str(e)})
+    return jsonify(_updater().status())
+
+
+@app.post("/api/update/install")
+def update_install():
+    try:
+        _updater().install()
+    except updater.UpdateError as e:
+        return jsonify({**_updater().status(), "ok": False, "error": str(e)}), 409
+    return jsonify(_updater().status())
+
+
+@app.post("/api/update/settings")
+def update_settings():
+    body = request.get_json(silent=True)
+    auto = body.get("auto") if isinstance(body, dict) else None
+    if not isinstance(auto, bool):
+        return jsonify({"ok": False, "error": "auto must be true or false"}), 400
+    _updater().set_auto(auto)
+    return jsonify(_updater().status())
 
 
 # ---------------------------------------------------------------------------
@@ -3771,6 +3830,7 @@ def _listen(port):
 
 # Set once the backend is on its way out: the front server ending then is expected.
 _stopping = threading.Event()
+_front = None                                  # the running front server (native.Front), once main() started it
 
 
 def _front_stopped(code):
@@ -3788,6 +3848,7 @@ def _sigterm(*_):
 
 
 def main():
+    global _front
     if "--version" in sys.argv:
         print(f"FeedVlt {config.__version__}")
         return
@@ -3825,8 +3886,9 @@ def main():
     # front server's (native/): it serves the media files and hands it
     # every other request.
     server = make_server("127.0.0.1", 0, app, threaded=True)
-    native.start_front(public, server.server_port, _front_stopped)
+    _front = native.start_front(public, server.server_port, _front_stopped)
     public.close()                             # the front's now
+    _updater().start()
     if "--no-browser" not in sys.argv and os.environ.get("FEEDVLT_NO_BROWSER") != "1":
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     print(f"[api] FeedVlt {config.__version__}")

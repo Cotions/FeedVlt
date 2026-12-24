@@ -5,8 +5,27 @@
 # Built by ./bundle.sh. The downloaders and ffmpeg are not in it: they stay
 # separate programs, found on PATH or set in Settings.
 import os
+import subprocess
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+
+
+def describe():
+    """The last release and what came after it: v0.2.0-5-g1a2b3c4. The updater
+    compares it with the newest release, so a local build isn't offered an
+    older one. A release build has its tag stamped in and ignores this."""
+    try:
+        return subprocess.run(
+            ["git", "-C", ROOT, "describe", "--tags", "--match", "v[0-9]*", "--dirty"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+VERSION_FILE = os.path.join(workpath, "VERSION")
+os.makedirs(workpath, exist_ok=True)
+with open(VERSION_FILE, "w", encoding="utf-8") as f:
+    f.write(describe() + "\n")
 
 # (in the repo, folder in the bundle): config.static_dir() and
 # config.bundled() look for the second one (backend/tests/test_frozen.py).
@@ -16,6 +35,7 @@ datas = [
     # native.py: the front server and the dHash library (bundle.sh builds them).
     (os.path.join(ROOT, "native", "target", "release", "feedvlt-front"), "native"),
     (os.path.join(ROOT, "native", "target", "release", "libfeedvlt_native.so"), "native"),
+    (VERSION_FILE, "."),
 ]
 
 a = Analysis(

@@ -21,6 +21,7 @@ import PathText from "../components/PathText";
 import ConfirmDialog from "../components/ConfirmDialog";
 import DiscardDialog from "../components/DiscardDialog";
 import { useUnsaved } from "../lib/unsaved";
+import UpdateCard from "../components/UpdateCard";
 import AppearanceSettings from "../components/AppearanceSettings";
 import ProfileSettings from "../components/ProfileSettings";
 import BrowserPick from "../components/BrowserPick";
@@ -1866,7 +1867,7 @@ const TABS = [
 ];
 // Cards linked to from elsewhere (/settings#downloaders), and their tab.
 // "downloads" is the Tools tab's old name; a tool's login is #login-<tool>.
-const ANCHORS = { "rating-colors": "appearance", downloads: "tools", downloaders: "tools", "bio-import": "tools", "link-labels": "tools",
+const ANCHORS = { updates: "about", "rating-colors": "appearance", downloads: "tools", downloaders: "tools", "bio-import": "tools", "link-labels": "tools",
   "open-links": "tools", "link-routing": "tools", presets: "sync", "download-defaults": "sync", "slim-metadata": "sync", "profile-only": "sync" };
 
 function tabOf(hash) {
@@ -1906,7 +1907,7 @@ function SettingsMore({ title, sum, children }) {
   );
 }
 
-export default function Settings({ onQuit }) {
+export default function Settings({ onQuit, updates }) {
   const { refreshKey } = useScan();
   const { data: config, error, reload } = useApi(getConfig, refreshKey);
   const { hash } = useLocation();
@@ -1941,6 +1942,7 @@ export default function Settings({ onQuit }) {
             <Link key={t.id} to={{ hash: `#${t.id}` }} replace className={`settings-tab${tab === t.id ? " active" : ""}`}
                   aria-current={tab === t.id ? "page" : undefined}>
               <Icon name={t.icon} size={15} />{t.label}
+              {t.id === "about" && updates.status?.available && <span className="update-dot" role="img" aria-label="an update is available" />}
             </Link>
           ))}
           {onQuit && (
@@ -2025,6 +2027,7 @@ export default function Settings({ onQuit }) {
                                   onSaved={reload} {...note("rating_colors")} onDirty={onDirty} />
               </div>
               <div className="settings-group" hidden={tab !== "about"}>
+                <UpdateCard updates={updates} unsaved={unsavedCards} />
                 <div className="card">
                   <div className="card-title">About</div>
                   <div className="kv-row">

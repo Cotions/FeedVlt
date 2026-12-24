@@ -177,6 +177,13 @@ export function browse()       { return get("/api/browse"); }
 export function getSaved(ids)  { return post("/api/saved", { ids }); }
 export function quitApp()      { return post("/api/quit"); }
 
+/* The app's own updates: { version, latest, available, checked_at, auto, from_source,
+   blocked, phase, progress, target, error, notes_url } */
+export function getUpdate()          { return get("/api/update"); }
+export function checkUpdate()        { return post("/api/update/check"); }
+export function installUpdate()      { return post("/api/update/install"); }
+export function saveUpdateAuto(auto) { return post("/api/update/settings", { auto }); }
+
 /* ── Profiles (see docs/API.md "Profiles") ───────────────── */
 
 // { active, profiles: [{ id, name, data_directory, media_roots, active, posts, people }] }

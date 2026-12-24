@@ -12,6 +12,8 @@ import sys
 import tempfile
 import threading
 
+import updater
+
 FROZEN     = getattr(sys, "frozen", False)
 BUNDLE_DIR = getattr(sys, "_MEIPASS", "")
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +60,9 @@ def _port(value):
 PORT = _port(os.environ.get("FEEDVLT_PORT"))
 # Release builds rewrite this line with the tag being built.
 __version__ = "0.0.0-dev"
+if FROZEN and __version__.endswith("-dev"):
+    # Built with ./bundle.sh: the release it comes after, and its commit.
+    __version__ = updater.built_version(BUNDLE_DIR) or __version__
 
 DEFAULT_DATA = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"),
