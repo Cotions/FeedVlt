@@ -58,3 +58,36 @@ def test_custom_styles_are_stored_in_shared_vlt_styles_folder(client):
     with open(shared_path, "r", encoding="utf-8") as f:
         shared = json.load(f)
     assert any(e["id"] == "shared-fx" for e in shared["custom"])
+
+
+def test_a_persons_color_is_saved_beside_their_effect_and_can_be_reset(client):
+    url = "/api/profile-effects"
+    client.put(url, headers=H, json={"artist": "p1", "effect": "aurora"})
+    r = client.put(url, headers=H, json={"artist": "p1", "color": "#FF8800"})
+    assert r.get_json()["state"]["colors"] == {"p1": {"color": "#ff8800", "whole": True}}
+    r = client.put(url, headers=H, json={"artist": "p1", "color": "#00ff88", "color_whole": False})
+    r = client.put(url, headers=H, json={"artist": "p2", "effect": "stardust"})
+    state = client.get(url, headers=H).get_json()
+    assert state["colors"] == {"p1": {"color": "#00ff88", "whole": False}}
+    assert state["artists"] == {"p1": "aurora", "p2": "stardust"}      # a color change leaves the effects alone
+
+    client.put(url, headers=H, json={"artist": "p1", "effect": None})
+    assert client.get(url, headers=H).get_json()["colors"]["p1"]["color"] == "#00ff88"
+    client.put(url, headers=H, json={"artist": "p1", "color": None})
+    assert client.get(url, headers=H).get_json()["colors"] == {}
+
+
+def test_bad_colors_are_dropped_and_older_prefs_still_load(client):
+    import json
+    import profile_effects
+
+    r = client.put("/api/profile-effects", headers=H, json={"artist": "p1", "color": "red;} body{"})
+    assert r.get_json()["state"]["colors"] == {}
+    with open(profile_effects._path(), "w", encoding="utf-8") as f:
+        json.dump({"fallback": "aurora", "artists": {"p1": "stardust"}}, f)
+    state = client.get("/api/profile-effects", headers=H).get_json()
+    assert (state["fallback"], state["artists"], state["colors"]) == ("aurora", {"p1": "stardust"}, {})
+    with open(profile_effects._path(), "w", encoding="utf-8") as f:
+        json.dump({"colors": {"p1": "#ffffff", "p2": {"color": 3}, "p3": {"color": "#FFFFFF"}}}, f)
+    state = client.get("/api/profile-effects", headers=H).get_json()
+    assert state["colors"] == {"p3": {"color": "#ffffff", "whole": True}}

@@ -24,6 +24,7 @@ DEFAULT_BACKGROUND = "cyber-rain"
 MAX_CODE_LEN = 200_000
 MAX_CUSTOM = 100
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_COLOR_RE = re.compile(r"^#[0-9a-f]{6}$")
 
 _lock = threading.Lock()
 
@@ -78,6 +79,7 @@ def _empty() -> dict[str, Any]:
         "enabled": True,
         "fallback": DEFAULT_EFFECT,
         "artists": {},
+        "colors": {},
         "custom": [],
         "background": DEFAULT_BACKGROUND,
         "custom_backgrounds": [],
@@ -108,6 +110,19 @@ def _clean_custom(raw: Any) -> list[dict[str, Any]]:
     return out[:MAX_CUSTOM]
 
 
+def _clean_colors(raw: Any) -> dict[str, dict[str, Any]]:
+    """{person id: {"color": "#rrggbb", "whole": bool}}: the person's own color, and
+    whether it repaints their whole effect or only the app-colored parts."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for key, v in raw.items():
+        color = str(v.get("color") or "").lower() if isinstance(v, dict) else ""
+        if _COLOR_RE.fullmatch(color):
+            out[str(key)] = {"color": color, "whole": v.get("whole") is not False}
+    return out
+
+
 def load() -> dict[str, Any]:
     with _lock:
         return _load_unlocked()
@@ -128,6 +143,7 @@ def _save_unlocked(state: dict[str, Any]) -> None:
             "enabled": state["enabled"],
             "fallback": state["fallback"],
             "artists": state["artists"],
+            "colors": state["colors"],
             "background": state["background"],
         },
         prefix=".profile_effects.",
@@ -135,7 +151,8 @@ def _save_unlocked(state: dict[str, Any]) -> None:
 
 
 def update_prefs(patch: dict[str, Any]) -> dict[str, Any]:
-    """Update enabled, fallback, artists map, or a single {artist, effect} entry."""
+    """Update enabled, fallback, artists map, or one person's {artist, effect}
+    and/or {artist, color, color_whole}."""
     with _lock:
         cur = _load_unlocked()
         if "enabled" in patch and isinstance(patch["enabled"], bool):
@@ -153,7 +170,13 @@ def update_prefs(patch: dict[str, Any]) -> dict[str, Any]:
         if "artist" in patch:
             key = str(patch["artist"])
             val = patch.get("effect")
-            if val is None or val == "":
+            if "color" in patch:
+                cur["colors"].pop(key, None)
+                cur["colors"].update(_clean_colors(
+                    {key: {"color": patch["color"], "whole": patch.get("color_whole")}}))
+            if "effect" not in patch and "color" in patch:
+                pass                            # only the color changes
+            elif val is None or val == "":
                 cur["artists"].pop(key, None)
             elif isinstance(val, str):
                 cur["artists"][key] = val.strip()[:64]
@@ -212,6 +235,7 @@ def _load_unlocked() -> dict[str, Any]:
         "enabled": raw.get("enabled", True) is not False,
         "fallback": fallback,
         "artists": artists,
+        "colors": _clean_colors(raw.get("colors")),
         "custom": custom,
         "background": background,
         "custom_backgrounds": custom_bgs,
@@ -565,6 +589,8 @@ def agent_manifest(base_url: str) -> dict[str, Any]:
                     "fallback": "string effect id or 'none' (optional)",
                     "artist": "string person id (optional, pairs with 'effect')",
                     "effect": "string effect id, 'none', or null to reset (optional)",
+                    "color": "string #rrggbb for that person's banner and effect, or null to follow the app theme (optional, pairs with 'artist')",
+                    "color_whole": "bool, repaint the whole effect in the color (default) or only its app-colored parts (optional, pairs with 'color')",
                     "background": "string background id or 'none' (optional)",
                 },
             },
@@ -620,6 +646,7 @@ def agent_manifest(base_url: str) -> dict[str, Any]:
             "default_effect": state["fallback"],
             "active_background": state["background"],
             "artists": state["artists"],
+            "colors": state["colors"],
             "custom_effects": [
                 {
                     "id": e["id"], "name": e["name"], "hint": e["hint"],
