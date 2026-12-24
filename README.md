@@ -125,6 +125,18 @@ Each release also has `SHA256SUMS.txt` to check the download against, and a
 `.tar.gz` with the same binary, this README, the icon and a desktop entry
 template.
 
+**Updates.** The installed app updates itself. Once a day it asks GitHub
+which release is the newest; when there is one, **Update FeedVlt** shows up
+in the sidebar. **Settings → About → Updates** has the button to check right
+away, the one to update, and the switch for the daily check. Nothing installs
+until you press **Update and restart**: the new binary is downloaded, checked
+against the release's `SHA256SUMS.txt` and started once to see that it runs
+here, then running jobs are stopped as on Quit, it takes the old one's place
+and the page reloads. The version before stays beside it as `feedvlt.old`; to
+go back, quit, then `mv ~/.local/bin/feedvlt.old ~/.local/bin/feedvlt` (an
+older version refuses a database a newer one has migrated). A copy running
+from source updates with `git pull` instead.
+
 **Built here** (needs what `./run.sh` needs):
 
 ```bash
@@ -138,7 +150,8 @@ template.
 **FeedVlt** to your app menu (`FeedVlt.desktop` in
 `~/.local/share/applications`, its icon in `~/.local/share/icons`;
 `$XDG_DATA_HOME` if set). Run it again after a `git pull` to update the
-installed copy. `--uninstall` removes those three files and nothing else:
+installed copy. `--uninstall` removes those three files, and the
+`feedvlt.old` an update leaves, and nothing else:
 your config, database, scripts and media stay. The build needs `cargo` (it
 stops with a message without it), installs PyInstaller
 (`packaging/requirements-build.txt`, pinned) into `backend/venv` and writes
@@ -146,8 +159,8 @@ stops with a message without it), installs PyInstaller
 
 The installed app takes the same `FEEDVLT_PORT`, `FEEDVLT_CONFIG` and
 `FEEDVLT_NO_BROWSER` (or `--no-browser`) as `./run.sh`; `feedvlt
---version` prints the release it was built from (`0.0.0-dev` for a build of
-your own). Started from the app menu it has no window of its own: it opens
+--version` prints the release it was built from (for a build of your own, the
+release it comes after and its commit, or `0.0.0-dev` before the first one). Started from the app menu it has no window of its own: it opens
 the dashboard in your browser, and **Quit** in the dashboard stops it.
 
 ### The installed app and this checkout
@@ -787,8 +800,10 @@ header and a local `Host`, and no CORS is ever granted, so other websites in
 your browser cannot read or change your library. Jobs are started by kind,
 with parameters each kind checks; the API never takes a command, and tools run
 without a shell. Your [scripts](#scripts) are the exception you write
-yourself: whoever reaches the port can run them, so never expose it. The server itself contacts the network for two things only,
-each only if you turn it on: PyPI's JSON page of instaloader, gallery-dl and yt-dlp, at most once a day,
+yourself: whoever reaches the port can run them, so never expose it. The server itself contacts the network for three things only.
+The installed app asks GitHub which FeedVlt release is the newest, at most once a day, and downloads it only when
+you press the button (**Settings → About → Updates**, where the daily check can be turned off). The other two are off
+until you turn them on: PyPI's JSON page of instaloader, gallery-dl and yt-dlp, at most once a day,
 to say when an update is out (**Settings → Tools → Downloaders → Check PyPI for new versions**); and a
 person's link-in-bio page (linktr.ee and a few like it), one page each time you click Import on their page
 (**Settings → Tools → Link-in-bio import**), read for the accounts it lists and for the links it shows,

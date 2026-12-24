@@ -12,6 +12,7 @@ import { SearchContext, scopeText, searchScope } from "./lib/search";
 import { UNSORTED_PATH, droppedUrl, mayCarryUrl, savedPlace } from "./lib/links";
 import { desktopAllowed, notificationPath } from "./lib/notify";
 import { FOCUSABLE, PHONE } from "./lib/layout";
+import { useUpdates } from "./lib/updates";
 import Icon            from "./components/Icon";
 import CyberBackground from "./components/CyberBackground";
 import Notifications   from "./components/Notifications";
@@ -86,6 +87,7 @@ export default function App() {
   const [refreshKey,  setRefreshKey]  = useState(0);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [quit,        setQuit]        = useState(false);
+  const updates = useUpdates();
   const searchRef  = useRef(null);
   const quitRef    = useRef(null);
   const wasRunning = useRef(false);
@@ -514,6 +516,21 @@ export default function App() {
     );
   }
 
+  // The backend is being replaced: nothing on the page could answer. The page
+  // reloads by itself once the new version is up (lib/updates.js).
+  if (updates.restart) {
+    const lost = updates.restart === "lost";
+    return (
+      <div className="quit-screen" role="status">
+        <span className="quit-mark"><Icon name="feed" size={26} /></span>
+        <h2>{lost ? "FeedVlt didn’t come back" : "Updating FeedVlt"}</h2>
+        <p>{lost
+          ? "Start it again from your app menu. This page picks up as soon as it answers."
+          : "It is starting again with the new version. This page reloads by itself in a moment."}</p>
+      </div>
+    );
+  }
+
   const last = scan?.last;
   const lastErrors = last?.errors?.length || 0;
   const health = healthOf(online, running, lastErrors);
@@ -675,6 +692,11 @@ export default function App() {
             <Notifications unread={jobList?.notifications?.unread ?? 0} latest={jobList?.notifications?.latest ?? null}
                            onRead={jobStarted} />
             <NavLink to="/settings" className="side-link"><Icon name="settings" />Settings</NavLink>
+            {updates.status?.available && (
+              <Link to="/settings#updates" className="side-link side-update" title={`FeedVlt ${updates.status.latest} is out`}>
+                <Icon name="download" />Update FeedVlt
+              </Link>
+            )}
           </div>
           <div className={`side-group side-more${moreShown ? " is-open" : ""}`} role="group" aria-labelledby="side-more-btn">
             <button type="button" id="side-more-btn" className="side-more-btn" aria-expanded={moreShown}
@@ -734,7 +756,7 @@ export default function App() {
             <Route path="/duplicates" element={<Duplicates />} />
             <Route path="/jobs" element={<Jobs />} />
             <Route path="/scripts" element={<Scripts />} />
-            <Route path="/settings" element={<Settings onQuit={handleQuit} />} />
+            <Route path="/settings" element={<Settings onQuit={handleQuit} updates={updates} />} />
             <Route path="*" element={<div className="card"><div className="empty">Nothing here.</div></div>} />
           </Routes>
         </main>

@@ -162,6 +162,14 @@ else
   bad "the stand-in ffmpeg on PATH was not run"
 fi
 
+echo "-- updates: behind the header, and the switch takes true or false only"
+expect 403 application/json /api/update
+expect 200 application/json /api/update -H "$H"
+expect 403 application/json /api/update/check -X POST
+expect 403 application/json /api/update/install -X POST
+expect 400 application/json /api/update/settings -X POST -H "$H" -H 'Content-Type: application/json' -d '{"auto":"yes"}'
+expect 200 application/json /api/update/settings -X POST -H "$H" -H 'Content-Type: application/json' -d '{"auto":false}'
+
 # Last: it takes the server down.
 echo "-- quit"
 expect 200 application/json /api/quit -X POST -H "$H"

@@ -32,7 +32,9 @@ import toolguard  # noqa: E402
 #   thumbs._video_frame         subprocess.run([ffmpeg_path(), ...]); never a bare name
 #   hashing.video_probe         subprocess.run([ffprobe_path(), ...]); never a bare name
 #   sync.py, hashing.py         ctypes: statfs and ioprio_set syscalls, no program
-# No os.exec*, os.spawn*, os.system or posix_spawn; gallery_dl is only
+#   updater._probe              the downloaded release, --version (test_updater.py replaces it)
+#   updater._restart            os.execve of the app's own file (replaced there too)
+# No other os.exec*, os.spawn*, os.system or posix_spawn; gallery_dl is only
 # imported by gallery-dl's own Python (archives), never in this process.
 # Where it reads a path under HOME or the XDG folders:
 #   config.py                   its config and data folders (XDG_CONFIG_HOME, XDG_DATA_HOME, else ~)

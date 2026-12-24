@@ -50,7 +50,7 @@ refresh_menu() {
 
 # --- uninstall ------------------------------------------------------------
 if [ "$MODE" = uninstall ]; then
-  rm -f "$BIN_DIR/feedvlt" "$ICON_DIR/feedvlt.svg" "$APP_DIR/FeedVlt.desktop"
+  rm -f "$BIN_DIR/feedvlt" "$BIN_DIR/feedvlt.old" "$ICON_DIR/feedvlt.svg" "$APP_DIR/FeedVlt.desktop"
   rm -f "$BIN_DIR/feedvault" "$ICON_DIR/feedvault.svg" "$APP_DIR/FeedVault.desktop"
   refresh_menu
   say "Uninstalled. Your config, database and media were left untouched."

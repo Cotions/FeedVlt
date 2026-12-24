@@ -2216,10 +2216,15 @@ def test_only_the_three_script_routes_exist(client):
     assert got == [("/api/scripts", "GET"), ("/api/scripts/<sid>", "GET"), ("/api/scripts/<sid>/run", "POST")]
 
 
-def test_no_route_writes_under_the_scripts_folder(client, folder, runner, env):
+def test_no_route_writes_under_the_scripts_folder(client, folder, runner, env, monkeypatch):
     """Every rule, every method, with bodies naming the scripts folder and
     its files: nothing is created, changed, moved or removed there."""
     import app as app_module
+    import updater
+
+    def offline(*a, **kw):                     # /api/update/check asks GitHub
+        raise updater.Offline("no network in the tests")
+    monkeypatch.setattr(updater.Updater, "_open", offline)
     write(folder, "rec.json", command(runner, "{target}"))
     write(folder, "echo.sh", SHELL, mode=0o755)
     before = _snapshot(folder)

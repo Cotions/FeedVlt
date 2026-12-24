@@ -299,6 +299,10 @@ A **full post** (`GET /api/posts/<platform>/<post_id>`) adds:
 | POST | `/api/save/batch` | body `{ "posts": [ … ] }`, 1 to 50 posts each as `POST /api/save` takes one: the posts picked on a page, the Instagram ones as one job (used by the userscript), see [Several posts, one job](#several-posts-one-job) |
 | POST | `/api/save/capture` | `multipart/form-data` with JSON `meta`, one or more `file` media uploads, and optional `poster_<n>` thumbnails: saves one browser-captured Instagram, RedGifs, Reddit, X, or Bluesky post directly without invoking a downloader (used by the userscript). Each file is checked by its first bytes; a `poster_<n>` is kept only when it is an image and `n` is a file's number (1 to 20), else ignored. The whole request is at most 1 GB and 48 parts (each file at most 250 MB), or 413 `{ "ok": false, "error": "the request body is too large" }` before anything is saved |
 | POST | `/api/quit` | stops the backend |
+| GET | `/api/update` | this version, the newest release and the update under way; see [Updates](#updates) |
+| POST | `/api/update/check` | asks GitHub for the newest release now → the same as `GET /api/update`, with `"ok": false` and `error` when that failed |
+| POST | `/api/update/install` | downloads the newest release, then restarts into it → the same as `GET /api/update`, or 409 with `error` when it cannot start |
+| POST | `/api/update/settings` | body `{ "auto": false }` turns the daily check off → the same as `GET /api/update` |
 | GET | `/api/profile-effects` | active profile effects & background preferences, custom effects, and custom backgrounds |
 | PUT | `/api/profile-effects` | updates profile effects & background preferences: `enabled`, `fallback`, `background`, and per person `artist` (their id) with `effect` and/or `color` (`#rrggbb`, or null to follow the app theme) and `color_whole` (repaint the whole effect, the default, or only its app-colored parts) |
 | GET | `/api/profile-effects/agent` | compact summary of effects and backgrounds for agent/MCP use |
@@ -327,6 +331,53 @@ never indexes a symlink that leads out of every media root or into a trash;
 it is listed as unmatched ("a symlink that leads out of the media roots (or
 into a trash): not indexed"). A symlink that stays inside a media root (its
 own or another) is indexed and served as any file.
+
+## Updates
+
+The installed one-file app replaces itself with a newer release
+(`backend/updater.py`, the same file as VidVlt's). `GET /api/update` only
+reads what is known and asks nothing of the network:
+
+```json
+{
+  "ok": true,
+  "version": "v0.1.0",
+  "latest": "v0.2.0",
+  "available": true,
+  "checked_at": 1766600000.0,
+  "auto": true,
+  "from_source": false,
+  "blocked": null,
+  "phase": null,
+  "progress": 0.0,
+  "target": null,
+  "error": null,
+  "notes_url": "https://github.com/Cotions/FeedVlt/releases/tag/v0.2.0"
+}
+```
+
+- `latest`: the newest release at the last check, `null` when there is none
+  with all its files. Drafts and pre-releases never count. `available`: it is
+  newer than `version`; never from source.
+- `blocked`: why this copy cannot update itself (running from source, no
+  release for this system, a folder it cannot write to), else `null`.
+- `phase`: `downloading` (`progress` 0 to 1), `verifying`, `restarting`, or
+  `null` when no update is under way. `target`: the release it goes to.
+- `error`: why the last check or update failed, worded for the user.
+
+The daily check runs only in the installed app: GitHub's API is asked for the
+newest release at most once in 24 hours, restarts included (`checked_at` and
+`auto` are kept in `config.updates.json`, beside the config file and named
+after it); when GitHub cannot be reached it tries again an hour later.
+`POST /api/update/check` asks at once.
+
+`POST /api/update/install` answers at once and works in the background:
+the new binary is downloaded beside the running one, must match the release's
+`SHA256SUMS.txt`, and must start here and name its version. Then what
+`POST /api/quit` stops is stopped, the running binary is kept as
+`feedvlt.old`, the new one takes its place and the process becomes it, on the
+same port. A failure at any step leaves, or starts again, the old version,
+with `error` set.
 
 ## Profiles
 
@@ -411,7 +462,8 @@ read-only for the ones that are not active: 0 when it has no database yet,
   header and names another profile than the active one gets 409 `{ "ok":
   false, "error": "another profile is active now; reload the page",
   "profile_switched": true }`, and the dashboard reloads at `/`.
-  `POST /api/profiles/<id>/activate` and `POST /api/quit` are not checked.
+  `POST /api/profiles/<id>/activate`, `POST /api/quit` and `POST
+  /api/update/…` are not checked.
   A caller that sends no such header is not checked either.
 - **Background work is the active profile's only.** Scheduled syncs run
   for the active profile's sources; the others' wait until theirs is
@@ -4214,8 +4266,9 @@ tools set in Settings (or `PATH`) change, and on `POST /api/downloaders/check`.
 
 **Latest versions.** Off by default: `POST /api/config` with
 `{ "check_updates": true }` turns it on. Besides a
-[link-in-bio import](#link-in-bio-import) the user asks for, this is the
-only request the server itself makes to the network. For instaloader, gallery-dl and yt-dlp
+[link-in-bio import](#link-in-bio-import) the user asks for and the app's own
+[updates](#updates), this is the only request the server itself makes to the
+network. For instaloader, gallery-dl and yt-dlp
 it fetches `https://pypi.org/pypi/<name>/json` (fixed URLs, `<name>` one of
 the three, never from a request), without following redirects, within 10
 seconds and at most 8 MB, and keeps `info.version` if it looks like a
