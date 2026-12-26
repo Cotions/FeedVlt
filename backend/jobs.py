@@ -40,6 +40,7 @@ import config
 import db
 import health
 import scanner
+import ytdlp_copy
 
 TOOLS = ("instaloader", "gallery-dl", "yt-dlp", "ffmpeg")
 MAX_RUNNING = 2
@@ -210,6 +211,8 @@ def _found(name):
         return hit[2], hit[3]
     configured = ((config.load().get("tools") or {}).get(name) or None) if name in TOOLS else None
     found = None if configured else _which(name)
+    if name == "yt-dlp" and not configured:
+        found = ytdlp_copy.copy().newer(found)
     if TOOL_CACHE_SECONDS > 0:
         with _tool_lock:
             _tool_cache[name] = (key, now + TOOL_CACHE_SECONDS, configured, found)
@@ -221,7 +224,8 @@ def tool_lookup(name):
     None): the path set in Settings when there is one (None when it no
     longer works or someone else could swap it: config.tool_refused, checked
     each time), else the first on PATH (looked for again after a few
-    seconds: _tool_cache)."""
+    seconds: _tool_cache); for yt-dlp, FeedVlt's own copy when that is newer
+    (ytdlp_copy.py)."""
     configured, found = _found(name)
     if configured:
         if not config.is_executable(configured):

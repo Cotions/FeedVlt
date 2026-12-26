@@ -32,6 +32,7 @@ import toolguard  # noqa: E402
 #   thumbs._video_frame         subprocess.run([ffmpeg_path(), ...]); never a bare name
 #   hashing.video_probe         subprocess.run([ffprobe_path(), ...]); never a bare name
 #   sync.py, hashing.py         ctypes: statfs and ioprio_set syscalls, no program
+#   ytdlp.version_of            subprocess.run([path, --version]) of the yt-dlp on PATH or its own copy
 #   updater._probe              the downloaded release, --version (test_updater.py replaces it)
 #   updater._restart            os.execve of the app's own file (replaced there too)
 # No other os.exec*, os.spawn*, os.system or posix_spawn; gallery_dl is only

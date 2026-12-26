@@ -4048,6 +4048,7 @@ Built-in kinds:
 | `gallery-dl-sync` | `source`, `scheduled` as above | gallery-dl for that source, see [gallery-dl and yt-dlp syncs](#gallery-dl-and-yt-dlp-syncs); `result` as above | `gallery-dl` |
 | `tool-test` | `tool`: `instaloader`, `gallery-dl` or `yt-dlp` | the tool once on a fixed public item, see [Downloaders](#downloaders); `result` `{ "ok", "error", "line" }` | the tool's name |
 | `tool-update` | `tool`: `instaloader`, `gallery-dl` or `yt-dlp` | pip or pipx, picked from how the tool is installed, see [Downloaders](#downloaders) | the tool's name |
+| `yt-dlp-update` | `tool`: `yt-dlp` | FeedVlt's own work, no process: installs yt-dlp's newest release as a copy of its own, see [Downloaders](#downloaders); `result` `{ "version" }` | `yt-dlp` |
 | `yt-dlp-sync` | `source`, `scheduled` as above | yt-dlp for that source, see [gallery-dl and yt-dlp syncs](#gallery-dl-and-yt-dlp-syncs); `result` as above | `yt-dlp` |
 | `instaloader-post` | `shortcode` | instaloader for one post, see [How a save runs](#how-a-save-runs); started by `POST /api/save` only | `instaloader` |
 | `instaloader-posts` | `shortcodes` (1 to 50, comma separated) | instaloader for several posts in one run, see [Several posts, one job](#several-posts-one-job); started by `POST /api/save/batch` only | `instaloader` |
@@ -4194,14 +4195,14 @@ A tool:
   "latest": { "version": "2026.09.20", "error": null, "checked_at": 1727500000 },
   "outdated": true,
   "login": { "mode": "cookies", "browser": "firefox" },
-  "update": { "possible": true, "command": "pipx upgrade yt-dlp", "reason": null },
+  "update": { "possible": true, "command": "pipx upgrade yt-dlp", "reason": null, "job": "tool-update" },
   "install_hint": null,
   "browser_cookie3": null
 }
 ```
 
 - `path`: the executable a job would run (the path set in Settings, else the
-  first on `PATH`); `null` when there is none, or the path set no longer
+  first on `PATH`; for yt-dlp, FeedVlt's own copy when that is newer); `null` when there is none, or the path set no longer
   works or is refused (see [Tools](#tools)). `real_path`: where it really is
   when `path` is a symlink, else `null`.
 - `configured`: the path set in Settings, or `null`.
@@ -4211,7 +4212,8 @@ A tool:
   virtualenv: `pyvenv.cfg` beside that folder), `pipx` (the same, the
   virtualenv inside pipx's `venvs` folder: `$PIPX_HOME/venvs`, else
   `$XDG_DATA_HOME/pipx/venvs` (`~/.local/share/pipx/venvs`) or
-  `~/.local/pipx/venvs`), `system` (anything
+  `~/.local/pipx/venvs`), `own` (FeedVlt's own copy of yt-dlp, see
+  **Update** below), `system` (anything
   else: `/usr/bin`, `pip install --user`, a standalone binary) or `missing`.
   `venv`: the virtualenv's folder for `venv` and `pipx`, else `null`.
 - `version`: the first line `<path> --version` prints (`ffmpeg -version`, up
@@ -4243,8 +4245,8 @@ tools set in Settings (or `PATH`) change, and on `POST /api/downloaders/check`.
 
 - `update`: whether the Update button can run (`possible`), the command it
   runs or, when it cannot, the command to run yourself (`command`, shown
-  with a copy button), and why it cannot (`reason`, else `null`); see
-  **Update** below.
+  with a copy button), and why it cannot (`reason`, else `null`); `job` is
+  the job kind that does it. See **Update** below.
 - `install_hint`: for a missing tool, the command that installs it
   (`pipx install <name>`, `sudo apt install ffmpeg`; for instaloader
   `pipx install 'instaloader[browser_cookie3]'`, with the extra that reads
@@ -4324,6 +4326,20 @@ a pipx virtualenv named otherwise than the package (`pipx install
 install with no `pipx` on `PATH`. ffmpeg is not a choice: it comes from the system's packages. Once
 the job has ended, the tool is found again, so `GET /api/downloaders` shows
 its new version.
+
+**yt-dlp's own copy.** Job kind `yt-dlp-update`, params `{ "tool": "yt-dlp" }`,
+group `yt-dlp`. For a yt-dlp whose `install` is `system`, `own` or `missing`,
+with no path set in Settings (400 otherwise); `update.job` names it then, and
+`update.command` is `null`. FeedVlt asks
+`https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest`, downloads that
+release over https into `~/.local/share/vlt/tools/` (`$XDG_DATA_HOME/vlt/tools/`;
+`VLT_TOOLS_DIR` moves it), and keeps it once it matches the release's
+`SHA2-256SUMS` and names its version when started. The small build is tried
+first, which needs a recent `python3` on `PATH`, then the standalone one. From
+then on jobs run the newer of that copy and the yt-dlp on `PATH`, which is
+never touched. The folder is shared with VidVlt. The version before is kept, as
+a running program still reads its own file. `result` `{ "version" }`; `failed`
+with the reason in `message`, and what was there stays in use.
 
 ## Scripts
 

@@ -314,7 +314,7 @@ function DownloaderRow({ info, saved, test, update, onSaved, shownLog, showLog, 
         <div className="dl-body">
           <div className="dl-actions">
             {/* Not found: the line above says so already, no "missing" chip too (#296). */}
-            {info.install !== "missing" && <span className={`chip dl-install dl-install-${info.install}`}>{info.install}</span>}
+            {info.install !== "missing" && <span className={`chip dl-install dl-install-${info.install}`}>{info.install === "own" ? "FeedVlt's copy" : info.install}</span>}
             {latest && (latest.version
               ? (!info.outdated && <span className="dim dl-latest" title={`checked ${fmtAgo(latest.checked_at)}`}>latest {latest.version}{info.outdated === false ? " · up to date" : ""}</span>)
               : <span className="dim dl-latest" title={latest.error}>could not check PyPI</span>)}
@@ -326,9 +326,9 @@ function DownloaderRow({ info, saved, test, update, onSaved, shownLog, showLog, 
               </button>
             )}
             {info.update.possible && (
-              <button type="button" className="btn-secondary" onClick={() => run("tool-update")} disabled={updating}
-                      title={info.update.command}>
-                <Icon name="arrowUp" size={13} />Update
+              <button type="button" className="btn-secondary" onClick={() => run(info.update.job)} disabled={updating}
+                      title={info.update.command || "Puts the newest release in FeedVlt's own folder and uses it; the one installed on your system stays as it is"}>
+                <Icon name="arrowUp" size={13} />{info.found ? "Update" : "Install"}
               </button>
             )}
           </div>
@@ -423,7 +423,7 @@ function DownloadersCard({ saved, onSaved, onDirty, logins = {} }) {
   // The newest test and update of each tool (the list is newest first).
   const tests = {}, updates = {};
   for (const j of list?.jobs || []) {
-    const into = j.kind === "tool-test" ? tests : j.kind === "tool-update" ? updates : null;
+    const into = j.kind === "tool-test" ? tests : j.kind === "tool-update" || j.kind === "yt-dlp-update" ? updates : null;
     if (into && !(j.params.tool in into)) into[j.params.tool] = j;
   }
   // An update that has ended: the backend found its tool again, show it.

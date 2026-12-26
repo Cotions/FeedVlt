@@ -8,6 +8,7 @@ tools into ~/.local/bin):
 
 - ``venv``: in the ``bin/`` folder of a virtualenv (``pyvenv.cfg`` beside it)
 - ``pipx``: the same, the virtualenv under pipx's ``venvs`` folder
+- ``own``: FeedVlt's own copy of yt-dlp (ytdlp_copy.py)
 - ``system``: anything else (/usr/bin, ``pip install --user``, a binary)
 - ``missing``: not found
 
@@ -35,8 +36,11 @@ picked here from how it is installed, never from the request:
     pipx upgrade <name>                                          (pipx)
 
 Refused for system installs and missing tools: the card shows the command
-to run instead. It shares its tool's lock group, so it never runs during a
-sync of that tool; the tool is found again once it ends.
+to run instead. yt-dlp is the exception: the ``yt-dlp-update`` job puts its
+newest release beside such an install, or where there is none, as a copy of
+FeedVlt's own (ytdlp_copy.py), unless Settings name the yt-dlp to run. Both
+share their tool's lock group, so they never run during a sync of that tool;
+the tool is found again once they end.
 
 instaloader reads a browser's cookies (``--load-cookies``) with
 browser_cookie3, an optional extra a plain ``pipx install instaloader``
@@ -67,10 +71,12 @@ import config
 import health
 import jobs
 import sync
+import updater
+import ytdlp_copy
 
 VERSION_TIMEOUT = 10                           # seconds for a tool's --version
 VERSION_MAX = 200                              # characters kept of its first line
-INSTALLS = ("venv", "pipx", "system", "missing")
+INSTALLS = ("venv", "pipx", "own", "system", "missing")
 
 PACKAGES = {"instaloader": "instaloader", "gallery-dl": "gallery-dl", "yt-dlp": "yt-dlp"}   # tool -> PyPI name
 COOKIES_MODULE = "browser_cookie3"             # what instaloader --load-cookies imports; its extra's name too
@@ -99,6 +105,8 @@ def install_of(path):
     """(install kind, virtualenv folder or None) of an executable path."""
     if path is None:
         return "missing", None
+    if ytdlp_copy.copy().is_own(path):
+        return "own", None
     real = os.path.realpath(path)
     bin_dir = os.path.dirname(real)
     venv = os.path.dirname(bin_dir)
@@ -480,6 +488,14 @@ def cookies_message(info):
             "and set its path in Settings → Downloaders")
 
 
+def takes_copy(info):
+    """Whether the tool of ``info`` is updated (or installed) as a copy of
+    FeedVlt's own: a yt-dlp with no virtualenv to update it in. Not with a
+    path set in Settings: that is the one that runs, whatever else there is."""
+    return (info["tool"] == "yt-dlp" and info["install"] in ("own", "system", "missing")
+            and not ((config.load().get("tools") or {}).get("yt-dlp")) and ytdlp_copy.copy().blocked() is None)
+
+
 def update_plan(info):
     """How the tool of ``info`` (a detect() answer) can be updated:
     {"argv": [...] or None, "command": text to show, "reason": why not, or None}."""
@@ -562,6 +578,48 @@ jobs.register("tool-update", label="Update a downloader",
               describe=lambda params, argv: f"Update {params.get('tool', 'a downloader')}")
 
 
+def _build_copy(params):
+    info = detect_install("yt-dlp")
+    if not takes_copy(info):
+        raise jobs.BadRequest("this yt-dlp is updated where it is installed, or its path is set in Settings: "
+                              "FeedVlt keeps no copy of its own")
+    return {"tool": "feedvlt", "args": ["install", "yt-dlp"]}
+
+
+def _run_copy(params, note, stopped):
+    """Check, download, verify (ytdlp.YtDlp.install, in a thread of its own)."""
+    copy = ytdlp_copy.copy()
+    try:
+        latest = copy.check()
+        before = copy.status()
+        if before["installed"] and not before["available"]:
+            return "done", {"version": before["version"]}, f"yt-dlp {before['version']} is already the newest"
+        note(f"yt-dlp {before['version'] or 'not installed'}; the newest release is {latest}")
+        copy.install()
+    except updater.UpdateError as e:
+        return "failed", None, str(e)
+    phase = None
+    while True:
+        now = copy.status()
+        if now["phase"] != phase and now["phase"]:
+            phase = now["phase"]
+            note({"downloading": "downloading it from GitHub",
+                  "verifying": "checksum matches; starting it once"}.get(phase, phase))
+        if not now["phase"]:
+            break
+        time.sleep(0.1)                        # seconds in all: a cancel waits for the end
+    jobs.forget_tools()                        # the next job runs the new one
+    if now["error"]:
+        return "failed", None, now["error"]
+    note(f"installed in {os.path.dirname(now['path'])}")
+    return "done", {"version": now["version"]}, f"yt-dlp {now['version']} installed"
+
+
+jobs.register("yt-dlp-update", label="Update yt-dlp", params={"tool": {"type": "choice", "choices": ["yt-dlp"]}},
+              build=_build_copy, group="yt-dlp", run=_run_copy, ended=_updated,
+              describe=lambda params, argv: "Update yt-dlp")
+
+
 # ---------------------------------------------------------------------------
 # Status (GET /api/downloaders)
 # ---------------------------------------------------------------------------
@@ -584,7 +642,10 @@ def status(refresh=False):
         info["outdated"] = newer(known["version"], info["version"]) if known and known["version"] else None
         info["login"] = login(t, cfg)
         plan = update_plan(info)
-        info["update"] = {"possible": plan["argv"] is not None, "command": plan["command"], "reason": plan["reason"]}
+        info["update"] = {"possible": plan["argv"] is not None, "command": plan["command"], "reason": plan["reason"],
+                          "job": "tool-update"}
+        if takes_copy(info):
+            info["update"] = {"possible": True, "command": None, "reason": None, "job": "yt-dlp-update"}
         info["install_hint"] = install_hint(t) if not info["found"] else None
         # instaloader's alone: the others read a browser's cookies themselves.
         info["browser_cookie3"] = ({"found": cookies_module(info), "command": cookies_command(info)}

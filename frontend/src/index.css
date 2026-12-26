@@ -3625,7 +3625,7 @@ details.dl-row[open] .settings-more-chev { transform: none; }
 .dl-row .btn-secondary { font-size: var(--fs-sm); padding: 6px 11px; }
 .dl-row .kv-row { margin: 0; }
 .dl-row .kv-val code { overflow-wrap: anywhere; }
-.dl-install-venv, .dl-install-pipx { color: #a5f0bf; border-color: rgba(74, 222, 128, 0.35); }
+.dl-install-venv, .dl-install-pipx, .dl-install-own { color: #a5f0bf; border-color: rgba(74, 222, 128, 0.35); }
 .dl-install-missing { color: #ffb3b5; border-color: rgba(229, 72, 77, 0.4); }
 .dl-outdated { color: #ffd59a; border-color: rgba(255, 196, 102, 0.35); background: rgba(255, 196, 102, 0.1); text-transform: none; }
 .dl-latest { font-size: var(--fs-sm); }
