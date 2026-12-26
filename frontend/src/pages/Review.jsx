@@ -63,10 +63,13 @@ const FULL_KEPT_BEHIND = 30;
 const MUTE_KEY = "feedvlt.review.muted";
 // "More from @author": thumbnails of their other posts, under the panel.
 const MORE_SHOWN = 5;
+const MORE_CACHE_MAX = 40;
+const UNDO_MAX = 100;
 
 /* The current author's other posts, unreviewed first (recent ones when
-   none is left), from /api/posts: one request per author, kept for the
-   session. Not on a phone, where the strip is not shown (no room). */
+   none is left), from /api/posts: one request per author, bounded so long
+   review sessions don't retain every creator visited. Not on a phone,
+   where the strip is not shown (no room). */
 function useMoreFrom(cur) {
   const [more, setMore] = useState({});   // "platform:authorId" -> { posts, unreviewed }
   const asked = useRef(new Set());
@@ -76,7 +79,15 @@ function useMoreFrom(cur) {
     if (!key || asked.current.has(key) || window.matchMedia(PHONE).matches) return;
     asked.current.add(key);
     const base = { platform, author: authorId, sort: "posted", limit: MORE_SHOWN + 2 };
-    const done = v => setMore(m => ({ ...m, [key]: v }));
+    const done = v => setMore(m => {
+      const next = { ...m, [key]: v };
+      const keys = Object.keys(next);
+      if (keys.length > MORE_CACHE_MAX) {
+        const drop = keys.slice(0, keys.length - MORE_CACHE_MAX);
+        for (const k of drop) { delete next[k]; asked.current.delete(k); }
+      }
+      return next;
+    });
     getPosts({ ...base, review: "unreviewed" })
       .then(r => (r.posts || []).length > 1 ? { posts: r.posts, unreviewed: true }
         : getPosts(base).then(a => ({ posts: a.posts || [], unreviewed: false })))
@@ -251,6 +262,25 @@ function ReviewSession({ scope, scopeControls, againTo }) {
     if (videoRef.current) videoRef.current.muted = muted;
   }, [muted]);
 
+  // Pause the looping video when the tab is hidden so a Review tab left in
+  // the background doesn't keep a hardware video decoder spinning.
+  useEffect(() => {
+    let resumeOnShow = false;
+    function onVisibility() {
+      const v = videoRef.current;
+      if (!v) return;
+      if (document.hidden) {
+        resumeOnShow = !v.paused;
+        if (resumeOnShow) v.pause();
+      } else if (resumeOnShow) {
+        resumeOnShow = false;
+        v.play().catch(() => {});
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   /* ── Actions ───────────────────────────────────────────── */
 
   const run = useCallback(async fn => {
@@ -272,7 +302,7 @@ function ReviewSession({ scope, scopeControls, againTo }) {
       if (!r?.ok) { toast(r?.error || "Could not mark as kept.", "err"); return; }
       started();   // a kept post is seen: the New count (jobs poll) follows now
     }
-    setUndo(u => [...u, { type: "keep", post: cur, index: pos, already }]);
+    setUndo(u => [...u.slice(-(UNDO_MAX - 1)), { type: "keep", post: cur, index: pos, already }]);
     setSession(s => ({ ...s, kept: s.kept + 1 }));
     dispatch({ type: "decide", id: cur.id, decision: "keep" });
   });
@@ -300,7 +330,7 @@ function ReviewSession({ scope, scopeControls, againTo }) {
     }
     started();   // the new counts (jobs poll) follow now
     if (r.errors?.length) toast(errorText(r, ""), "err");
-    setUndo(u => [...u, { type: "trash", post: target, index, token: noteDeletion([target.id]) }]);
+    setUndo(u => [...u.slice(-(UNDO_MAX - 1)), { type: "trash", post: target, index, token: noteDeletion([target.id]) }]);
     setSession(s => ({ ...s, trashed: s.trashed + 1 }));
   });
 
@@ -319,7 +349,7 @@ function ReviewSession({ scope, scopeControls, againTo }) {
       if (e.status !== 404) throw e;
       postGone = true;
     }
-    setUndo(u => [...u, { type: "item", post: cur, index: pos, itemIndex: safeItem, postGone, token }]);
+    setUndo(u => [...u.slice(-(UNDO_MAX - 1)), { type: "item", post: cur, index: pos, itemIndex: safeItem, postGone, token }]);
     setSession(s => ({ ...s, items: s.items + 1, trashed: s.trashed + (postGone ? 1 : 0) }));
     if (postGone) {
       toast("That was the last item: the post is gone.");
@@ -680,7 +710,7 @@ function ReviewSession({ scope, scopeControls, againTo }) {
           )}
           {busy && <span className="review-busy"><Icon name="refresh" size={14} className="spin" /></span>}
           <div hidden aria-hidden="true">
-            {preloadVideos.map(url => <Video key={url} src={url} preload="auto" muted />)}
+            {preloadVideos.slice(0, 1).map(url => <Video key={url} src={url} preload="metadata" muted />)}
           </div>
         </div>
 

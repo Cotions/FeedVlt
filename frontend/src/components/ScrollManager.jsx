@@ -4,6 +4,7 @@ import { useLocation, useNavigationType } from "react-router-dom";
 // Forward navigation (PUSH/REPLACE) starts at the top; Back/Forward (POP)
 // restores the scroll position of the entry being returned to — like a browser.
 const RESTORE_MS = 3000;
+const POSITIONS_MAX = 100;
 
 export default function ScrollManager() {
   const location = useLocation();
@@ -23,7 +24,13 @@ export default function ScrollManager() {
   // just left, as a listener swapped by a later effect sometimes did.
   const keyRef = useRef(location.key);
   useEffect(() => {
-    const onScroll = () => positions.current.set(keyRef.current, window.scrollY);
+    const onScroll = () => {
+      const map = positions.current;
+      const k = keyRef.current;
+      map.delete(k);
+      map.set(k, window.scrollY);
+      while (map.size > POSITIONS_MAX) map.delete(map.keys().next().value);
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);

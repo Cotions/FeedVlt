@@ -90,6 +90,9 @@ body {
 ::placeholder { color: var(--muted); opacity: 1; }
 
 /* Backdrop, stars, profile effects and the Effect Studio: vlt-ui/styles/effects.css. */
+/* Isolate the backdrop layer and avoid per-frame full-viewport blend readbacks. */
+.cyber-bg { contain: strict; }
+.cyber-bg > .cyber-grain { opacity: 0.04; mix-blend-mode: normal; }
 
 /* ── Icons ──────────────────────────────────────────────── */
 .icon { flex-shrink: 0; display: block; }
@@ -661,13 +664,11 @@ main {
 /* ── Cards ──────────────────────────────────────────────── */
 .card {
   position: relative;
-  /* Slightly translucent so the cyber backdrop bleeds through the panel and
-     the glow reads as light in the room, not a sticker behind it. */
+  /* Slightly translucent so the cyber backdrop bleeds through the panel
+     without forcing per-frame GPU blur passes over the animated canvas. */
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 120px),
-    rgba(20, 23, 31, 0.9);
-  backdrop-filter: blur(18px) saturate(1.15);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    rgba(20, 23, 31, 0.94);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 22px;
@@ -1425,14 +1426,12 @@ input[type="text"].page-filter { flex: 0 1 220px; font-family: var(--body); padd
   line-height: 1;
   border-radius: 6px;
   padding: 4px 6px;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   pointer-events: none;
 }
 .post-count-badge {
   right: 8px;
   color: var(--text);
-  background: rgba(6, 8, 12, 0.8);
+  background: rgba(6, 8, 12, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 /* A video's length, bottom right of its cover (the corner nothing else
@@ -2540,9 +2539,8 @@ a.review-link { display: inline-flex; align-items: center; gap: 7px; border-radi
   width: 24px; height: 24px; padding: 0;
   border-radius: 7px;
   color: var(--on-glow);
-  background: rgba(6, 8, 12, 0.7);
+  background: rgba(6, 8, 12, 0.82);
   border: 2px solid rgba(232, 236, 246, 0.75);
-  backdrop-filter: blur(4px);
 }
 .post-card.is-selected .select-check { background: var(--glow); border-color: var(--glow); }
 .post-card.is-selecting .missing-badge { left: 40px; }
@@ -2681,10 +2679,9 @@ a.review-link { display: inline-flex; align-items: center; gap: 7px; border-radi
   display: flex; flex-direction: column; gap: 14px;
   overflow-y: auto;
   padding: 16px;
-  background: rgba(20, 23, 31, 0.78);
+  background: rgba(20, 23, 31, 0.92);
   border: 1px solid var(--border);
   border-radius: 14px;
-  backdrop-filter: blur(16px);
 }
 .review-scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 /* Each filter on its line, named on the left. */

@@ -193,7 +193,7 @@ function Member({ m, group, md, picture, onTrash, onMode, onView, disabled }) {
         title={onView ? "View full size and compare" : undefined}
       >
         {m.thumb_url && !broken ? (
-          <img src={m.thumb_url} alt="" loading="lazy" onError={() => setBroken(true)} />
+          <img src={m.thumb_url} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
         ) : (
           <span className="big-file-ph"><Icon name={m.items[0]?.kind === "video" ? "play" : "image"} size={26} /></span>
         )}
@@ -514,11 +514,30 @@ function Compare({ g, at, md, onMove, onTrash, onKeepOnly, onClose }) {
   // get there some other way, they are heard on the document too.
   useLayoutEffect(() => { if (focusLost()) boxRef.current?.focus({ preventScroll: true }); });
   const keysRef = useRef(null);
+  const videoRef = useRef(null);
   useEffect(() => { keysRef.current = onKeyDown; });
   useEffect(() => {
     const onKey = e => { if (focusLost()) keysRef.current?.(e); };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // Pause the looping compare video while the tab is hidden.
+  useEffect(() => {
+    let resumeOnShow = false;
+    function onVisibility() {
+      const v = videoRef.current;
+      if (!v) return;
+      if (document.hidden) {
+        resumeOnShow = !v.paused;
+        if (resumeOnShow) v.pause();
+      } else if (resumeOnShow) {
+        resumeOnShow = false;
+        v.play().catch(() => {});
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
   function onKeyDown(e) {
@@ -566,7 +585,7 @@ function Compare({ g, at, md, onMove, onTrash, onKeepOnly, onClose }) {
           {!item?.url || broken === item.url ? (
             <span className="big-file-ph"><Icon name="image" size={40} /></span>
           ) : item.kind === "video" ? (
-            <Video key={item.url} src={item.url} controls muted loop autoPlay playsInline
+            <Video key={item.url} ref={videoRef} src={item.url} controls muted loop autoPlay playsInline
               onError={() => setBroken(item.url)} />
           ) : (
             <img key={item.url} src={item.url} alt="" onError={() => setBroken(item.url)} />
