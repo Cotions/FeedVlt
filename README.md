@@ -461,7 +461,11 @@ so with the command that adds it; a sync that fails for it says the same.
 whether it works (or needs a login, or is rate limited). **Update** upgrades
 a tool installed with pipx or in a virtualenv (`pipx upgrade`, or pip in
 that virtualenv) as a job, never during a sync of that tool; for a system
-install it shows the command to run instead. Tick **Check PyPI for new
+install it shows the command to run instead. yt-dlp can always be updated,
+or installed: one that is not in a virtualenv stays as it is, and the button
+puts the newest release (from yt-dlp's GitHub releases, checked against its
+`SHA2-256SUMS`) in `~/.local/share/vlt/tools/`, which VidVlt uses too. The
+newer of the two runs, unless you set a path here. Tick **Check PyPI for new
 versions** to see when an update is out (off by default). A sync that fails
 because its tool is missing, needs a login, or is out of date links there.
 
@@ -804,7 +808,8 @@ yourself: whoever reaches the port can run them, so never expose it. The server 
 The installed app asks GitHub which FeedVlt release is the newest, at most once a day, and downloads it only when
 you press the button (**Settings → About → Updates**, where the daily check can be turned off). The other two are off
 until you turn them on: PyPI's JSON page of instaloader, gallery-dl and yt-dlp, at most once a day,
-to say when an update is out (**Settings → Tools → Downloaders → Check PyPI for new versions**); and a
+to say when an update is out (**Settings → Tools → Downloaders → Check PyPI for new versions**; its **Update** button
+for a yt-dlp outside a virtualenv fetches that from yt-dlp's GitHub releases, when you press it); and a
 person's link-in-bio page (linktr.ee and a few like it), one page each time you click Import on their page
 (**Settings → Tools → Link-in-bio import**), read for the accounts it lists and for the links it shows,
 which are saved to that person's Links as text (the page itself is never stored, and no saved link is ever fetched). The dashboard

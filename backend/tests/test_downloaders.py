@@ -20,7 +20,7 @@ VERSION_SCRIPT = """#!{python}
 import json, os, sys, time
 here = os.path.dirname(os.path.realpath(__file__))
 base = os.path.join(here, {name!r})
-if sys.argv[1:] in (["--version"], ["-version"]):
+if sys.argv[1:] in (["--version"], ["-version"], ["--no-update", "--version"]):
     print(open(base + ".version").read().strip())
     sys.exit(0)
 with open(base + ".argv", "a") as f:
@@ -516,7 +516,8 @@ def version_of(client, tool):
 def test_update_a_venv_tool(layout, client):
     python = fake_updater(os.path.join(layout["venv"], "bin", "python"), "2026.09.09")
     t = by_tool(client.get("/api/downloaders", headers=H).get_json())["yt-dlp"]
-    assert t["update"] == {"possible": True, "command": f"{python} -m pip install -U yt-dlp", "reason": None}
+    assert t["update"] == {"possible": True, "command": f"{python} -m pip install -U yt-dlp", "reason": None,
+                           "job": "tool-update"}
     r = client.post("/api/jobs", json={"kind": "tool-update", "params": {"tool": "yt-dlp"}}, headers=H).get_json()
     assert r["job"]["argv"] == [python, "-m", "pip", "install", "--no-input", "--disable-pip-version-check",
                                 "-U", "yt-dlp"]
@@ -532,7 +533,8 @@ def test_update_a_pipx_tool(layout, client):
     pipx = fake_updater(str(layout["bin"] / "pipx"), "1.31.0", pipx=True)
     assert version_of(client, "gallery-dl") == "1.30.0"
     t = by_tool(client.get("/api/downloaders", headers=H).get_json())["gallery-dl"]
-    assert t["update"] == {"possible": True, "command": "pipx upgrade gallery-dl", "reason": None}
+    assert t["update"] == {"possible": True, "command": "pipx upgrade gallery-dl", "reason": None,
+                           "job": "tool-update"}
     job = ended(jobs.submit("tool-update", {"tool": "gallery-dl"})["id"])
     assert job["state"] == "done" and job["argv"] == ["pipx", "upgrade", "gallery-dl"]
     assert updater_runs(pipx) == [["upgrade", "gallery-dl"]]
@@ -676,7 +678,8 @@ def test_update_refused_without_pip_or_under_another_pipx_name(layout, client, m
     assert client.post("/api/config", json={"tools": {"gallery-dl": tool}}, headers=H).get_json()["ok"]
     t = by_tool(client.get("/api/downloaders", headers=H).get_json())["gallery-dl"]
     assert (t["install"], t["update"]) == ("pipx", {"possible": False, "command": "pipx upgrade gallery-dl@nightly",
-                                                    "reason": "pipx knows it as gallery-dl@nightly, not gallery-dl"})
+                                                    "reason": "pipx knows it as gallery-dl@nightly, not gallery-dl",
+                                                    "job": "tool-update"})
     assert client.post("/api/jobs", json={"kind": "tool-update", "params": {"tool": "gallery-dl"}},
                        headers=H).status_code == 400
     assert updater_runs(str(layout["bin"] / "pipx")) == []
