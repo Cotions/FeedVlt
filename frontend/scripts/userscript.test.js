@@ -1720,37 +1720,23 @@ test("Reddit: a gallery from the site's JSON is its originals in order, or nothi
   assert.deepEqual(capturedOf(page, "reddit:1abc2dh").media.map((m) => m.name), ["single9"]);
 });
 
-test("Save uploads a captured post with its media names, and falls back to /api/save when a file cannot be fetched", async () => {
-  for (const fetchOk of [true, false]) {
-    const page = load("https://x.com/x_user/status/1790000000000000123");
-    page.run(`
-      globalThis.sent = [];
-      globalThis.FormData = class { constructor() { this.parts = []; } append(k, v, n) { this.parts.push([k, typeof v === "string" ? v : n]); } };
-      globalThis.fetch = async (url) => {
-        if (!${fetchOk}) throw new TypeError("blocked");
-        sent.push(url);
-        return { ok: true, blob: async () => ({ size: 10 }) };
-      };
-    `);
-    ingestOn(page, { data: { tweetResult: { result: tweet("1790000000000000123") } } });
-    page.run(`captured.get("twitter:1790000000000000123").media[0].name = "AAA"`);
-    page.run(`startSave("twitter:1790000000000000123")`);
-    await settle();
-    const capture = call(page, "POST", "/api/save/capture");
-    if (!fetchOk) {
-      assert.equal(capture, undefined);
-      assert.deepEqual(JSON.parse(call(page, "POST", "/api/save").data),
-        { url: "https://x.com/x_user/status/1790000000000000123" });
-      continue;
-    }
-    assert.deepEqual(JSON.parse(page.run("JSON.stringify(sent)")), [
-      "https://pbs.twimg.com/media/AAA.jpg?name=orig", "https://video.twimg.com/high.mp4", "https://pbs.twimg.com/thumb/BBB.jpg",
-    ]);
-    const parts = JSON.parse(JSON.stringify(capture.data.parts));   // from the script's realm
-    assert.deepEqual(parts.map((p) => p[0]), ["meta", "file", "file", "poster_2"]);
-    assert.deepEqual(JSON.parse(parts[0][1]).media_names, ["AAA", null]);
-    // FeedVlt refuses it: the tool saves it instead.
-    await answer(capture, 400, { ok: false, error: "unsupported media file" });
-    assert.ok(call(page, "POST", "/api/save"));
-  }
+test("Save sends captured CDN URLs and media names as JSON, and falls back to /api/save if FeedVlt rejects it", async () => {
+  const page = load("https://x.com/x_user/status/1790000000000000123");
+  ingestOn(page, { data: { tweetResult: { result: tweet("1790000000000000123") } } });
+  page.run(`captured.get("twitter:1790000000000000123").media[0].name = "AAA"`);
+  page.run(`startSave("twitter:1790000000000000123")`);
+  await settle();
+  const capture = call(page, "POST", "/api/save/capture");
+  assert.ok(capture);
+  assert.equal(capture.headers["Content-Type"], "application/json");
+  const payload = JSON.parse(capture.data);
+  assert.deepEqual(payload.meta.media_names, ["AAA", null]);
+  assert.deepEqual(payload.media, [
+    { url: "https://pbs.twimg.com/media/AAA.jpg?name=orig" },
+    { url: "https://video.twimg.com/high.mp4", poster: "https://pbs.twimg.com/thumb/BBB.jpg" },
+  ]);
+  // FeedVlt refuses it (e.g. CDN fetch failed): the tool saves it instead.
+  await answer(capture, 400, { ok: false, error: "media host answered 403" });
+  assert.deepEqual(JSON.parse(call(page, "POST", "/api/save").data),
+    { url: "https://x.com/x_user/status/1790000000000000123" });
 });

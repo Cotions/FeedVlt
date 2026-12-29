@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FeedVlt
 // @namespace    https://github.com/Cotions/feedvlt
-// @version      0.12.6
+// @version      0.12.7
 // @description  Marks posts you already have in FeedVlt (Instagram, X, TikTok, Reddit, Bluesky, Pixiv, Tumblr, Pinterest, DeviantArt, Imgur, Twitch clips, Bilibili, YouTube Shorts and more), saves the ones you don't, and keeps link-in-bio pages' links in its Links
 // @author       Cotions
 // @match        https://www.instagram.com/*
@@ -632,15 +632,14 @@ function known(id) {
 
 // One FeedVlt call. Resolves { status, body } (body null if not JSON), or
 // null when FeedVlt does not answer.
-function api(method, path, body) {
-  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+function api(method, path, body, timeout = 10000) {
   return new Promise((resolve) => {
     GM_xmlhttpRequest({
       method,
       url: `${API_BASE}${path}`,
-      headers: isForm ? { "X-FeedVlt": "1" } : FV_HEADERS,
-      data: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)),
-      timeout: isForm ? 60000 : 10000,
+      headers: FV_HEADERS,
+      data: body === undefined ? undefined : JSON.stringify(body),
+      timeout,
       onload: (r) => {
         let json = null;
         try { json = JSON.parse(r.responseText); } catch { /* not JSON */ }
@@ -1318,13 +1317,6 @@ function installPassiveCapture() {
   }
 }
 
-async function fetchMediaBlob(url) {
-  const res = await fetch(url);
-  if (!res.ok) return null;
-  const blob = await res.blob();
-  return blob && blob.size > 0 ? blob : null;
-}
-
 function findCapture(id) {
   const cap = SITE && CAPTURERS[SITE.platform];
   if (!cap) return null;
@@ -1335,38 +1327,25 @@ function findCapture(id) {
   return entry?.media?.length ? entry : null;
 }
 
-// Attempts a direct browser capture for ``id`` using ``entry``. Returns:
+// Attempts a direct browser capture for ``id`` using ``entry``: sends only
+// the metadata and captured CDN URLs as JSON so FeedVlt streams the files
+// straight to disk (avoids passing multi-MB video blobs through
+// GM_xmlhttpRequest FormData, which Tampermonkey converts to UTF-16 strings
+// and leaks in its background page). Returns:
 //   "done"    saved via /api/save/capture (no tool invoked)
 //   "offline" FeedVlt did not answer
 //   null      capture failed — caller falls back to POST /api/save
 async function tryCaptureSave(id, entry) {
-  const fd = new FormData();
   const names = entry.media.map((m) => (typeof m.name === "string" ? m.name : null));
-  fd.append("meta", JSON.stringify(names.some(Boolean) ? { ...entry.meta, media_names: names } : entry.meta));
-  let idx = 0;
-  for (const item of entry.media) {
-    let blob;
-    try { blob = await fetchMediaBlob(item.url); } catch (e) {
-      console.info(`[FeedVlt] capture fetch failed for ${id}, falling back to tool`, e);
-      return null;
-    }
-    if (!blob) {
-      console.info(`[FeedVlt] capture empty response for ${id}, falling back to tool`);
-      return null;
-    }
-    idx += 1;
-    fd.append("file", blob, `media_${idx}`);
-    if (item.kind === "video" && item.poster) {
-      try {
-        const poster = await fetchMediaBlob(item.poster);
-        if (poster) fd.append(`poster_${idx}`, poster, `poster_${idx}`);
-      } catch { /* poster is optional */ }
-    }
-  }
-  const r = await api("POST", "/api/save/capture", fd);
+  const meta = names.some(Boolean) ? { ...entry.meta, media_names: names } : entry.meta;
+  const media = entry.media.map((item) => ({
+    url: item.url,
+    ...(item.kind === "video" && item.poster ? { poster: item.poster } : {}),
+  }));
+  const r = await api("POST", "/api/save/capture", { meta, media }, 120000);
   if (r === null) { setSave(id, { state: "offline" }); return "offline"; }
   if (r.body?.ok && r.body?.have) {
-    console.info(`[FeedVlt] captured ${id} directly (${idx} file${idx === 1 ? "" : "s"})`);
+    console.info(`[FeedVlt] captured ${id} directly (${media.length} file${media.length === 1 ? "" : "s"})`);
     answered(id, r);
     return "done";
   }

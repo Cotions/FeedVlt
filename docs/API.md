@@ -3684,11 +3684,18 @@ the others.
 `POST /api/save/capture` saves a post whose media the browser has already
 loaded, without running any tool: the userscript keeps what the site's own
 answers said about a post (Instagram, RedGifs, X and Bluesky API answers,
-Reddit's JSON, or the RedGifs and Reddit page), and on Save fetches its
-files and sends them here. When it has no complete capture of the post, a
-file cannot be fetched, or FeedVlt refuses the upload, it sends
-`POST /api/save` instead, as before.
+Reddit's JSON, or the RedGifs and Reddit page), and on Save sends either the
+captured CDN URLs as JSON (preferred — FeedVlt streams each file directly
+from strict per-platform HTTPS CDN hosts with public-IP and TLS checks, so
+large videos never pass through the userscript manager) or `multipart/form-data`
+uploads. When it has no complete capture of the post, a file cannot be
+fetched, or FeedVlt refuses the capture, it sends `POST /api/save` instead,
+as before.
 
+- JSON: `{ "meta": { … }, "media": [{ "url": "https://…", "poster": "https://…" }, …] }`
+  (1 to 20 items; every URL must be `https` on port 443 to that platform's
+  allowlisted CDN hosts and resolve only to public IPs; redirects are
+  re-checked against the same rules).
 - `multipart/form-data`: `meta`, a JSON object; `file`, 1 to 20 media files
   in the post's order; `poster_<n>`, optionally, a picture for the `n`th
   file when it is a video (kept for Instagram and X, dropped elsewhere; one
