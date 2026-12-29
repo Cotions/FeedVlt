@@ -473,3 +473,254 @@ def test_capture_takes_a_body_past_the_global_cap(env, client, monkeypatch):
     )
     assert r.status_code == 200, r.get_json()
     assert "instagram:CapLarge2468" in save.saved_posts(db.connect())
+
+
+# ---------------------------------------------------------------------------
+# JSON URL-based capture (streaming directly from allowlisted HTTPS CDNs)
+# ---------------------------------------------------------------------------
+
+class _FakeSocket:
+    def __init__(self, raw_response, sent_log):
+        self._buf = raw_response
+        self._sent = sent_log
+        self.closed = False
+
+    def settimeout(self, _t):
+        pass
+
+    def sendall(self, data):
+        self._sent.append(data.decode("latin-1"))
+
+    def recv(self, n):
+        if not self._buf:
+            return b""
+        out, self._buf = self._buf[:n], self._buf[n:]
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+def _http_resp(status, body=b"", headers=None):
+    hdrs = {"Content-Length": str(len(body))} if headers is None else dict(headers)
+    head = f"HTTP/1.1 {status} OK\r\n" + "".join(f"{k}: {v}\r\n" for k, v in hdrs.items()) + "\r\n"
+    return head.encode("latin-1") + body
+
+
+def _chunked_body(parts):
+    return b"".join(f"{len(p):x}\r\n".encode("ascii") + p + b"\r\n" for p in parts) + b"0\r\n\r\n"
+
+
+def _make_fetcher(routes, ips=None):
+    """Build a MediaFetcher backed by in-memory HTTP responses keyed by
+    ``(host, target)``; records every raw HTTP request sent."""
+    sent = []
+    addr_map = ips or {}
+
+    def resolve(host, port, _timeout):
+        ip = addr_map.get(host, "93.184.216.34")
+        return [(2, (ip, port))]
+
+    sockets = []
+
+    def connect(_family, sockaddr, _timeout):
+        return _FakeSocket(b"", sent)
+
+    def wrap(_sock, host):
+        class _RoutingSock(_FakeSocket):
+            def sendall(self, data):
+                req = data.decode("latin-1")
+                sent.append((host, req))
+                target = req.split(" ", 2)[1]
+                raw = routes.get((host, target))
+                if raw is None:
+                    raw = _http_resp(404, b"not found")
+                self._buf = raw
+        s = _RoutingSock(b"", sent)
+        sockets.append(s)
+        return s
+
+    fetcher = save_capture.MediaFetcher(resolve=resolve, connect=connect, wrap=wrap)
+    return fetcher, sent, sockets
+
+
+def _post_url_capture(client, meta, media, headers=None):
+    return client.post(
+        "/api/save/capture",
+        json={"meta": meta, "media": media},
+        headers=headers or {**H, "Origin": "https://www.instagram.com"},
+    )
+
+
+def test_url_capture_instagram_video_and_poster_streams_and_skips_dup(env, client, monkeypatch):
+    owner_dir = os.path.join(env["media"], "instagram", "eve")
+    os.makedirs(owner_dir, exist_ok=True)
+    fetcher, sent, sockets = _make_fetcher({
+        ("scontent-iad3-1.cdninstagram.com", "/v/reel.mp4?token=abc%3D1"): _http_resp(200, MP4_BYTES),
+        ("scontent-iad3-1.cdninstagram.com", "/v/thumb.jpg"): _http_resp(200, JPEG_BYTES),
+    })
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r = _post_url_capture(
+        client,
+        {"platform": "instagram", "id": "UrlCap12345", "author": "eve", "author_id": "77", "posted_at": 1717329600},
+        [{"url": "https://scontent-iad3-1.cdninstagram.com/v/reel.mp4?token=abc%3D1",
+          "poster": "https://scontent-iad3-1.cdninstagram.com/v/thumb.jpg"}],
+    )
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    assert body["ok"] is True and body["have"] is True and body["captured"] is True
+    assert body["post"]["id"] == "instagram:UrlCap12345"
+    assert len(sent) == 2
+    assert all(s.closed for s in sockets)
+    files = os.listdir(owner_dir)
+    assert any(n.endswith(".mp4") for n in files)
+    assert any(n.endswith(".jpg") for n in files)
+
+    # Duplicate capture answers immediately with zero outbound network calls.
+    sent.clear()
+    r2 = _post_url_capture(
+        client,
+        {"platform": "instagram", "id": "UrlCap12345"},
+        [{"url": "https://scontent-iad3-1.cdninstagram.com/v/reel.mp4?token=abc%3D1"}],
+    )
+    assert r2.status_code == 200
+    assert r2.get_json()["captured"] is False
+    assert sent == []
+
+
+def test_url_capture_chunked_redirect_and_redgifs_referer(env, client, monkeypatch):
+    fetcher, sent, _ = _make_fetcher({
+        ("media.redgifs.com", "/OldClip.mp4"): _http_resp(
+            302, b"", {"Location": "https://thumbs4.redgifs.com/RealClip.mp4"},
+        ),
+        ("thumbs4.redgifs.com", "/RealClip.mp4"): _http_resp(
+            200, _chunked_body([MP4_BYTES[:12], MP4_BYTES[12:]]), {"Transfer-Encoding": "chunked"},
+        ),
+    })
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r = _post_url_capture(
+        client,
+        {"platform": "redgifs", "id": "ChunkyRedFox", "author": "creator2", "posted_at": 1717502400},
+        [{"url": "https://media.redgifs.com/OldClip.mp4"}],
+        headers={**H, "Origin": "https://www.redgifs.com"},
+    )
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["post"]["id"] == "redgifs:chunkyredfox"
+    assert len(sent) == 2
+    assert "Referer: https://www.redgifs.com/\r\n" in sent[0][1]
+    assert "Referer: https://www.redgifs.com/\r\n" in sent[1][1]
+
+
+def test_url_capture_twitter_carousel_with_poster(env, client, monkeypatch):
+    fetcher, _, _ = _make_fetcher({
+        ("pbs.twimg.com", "/media/AAA.jpg?name=orig"): _http_resp(200, JPEG_BYTES),
+        ("video.twimg.com", "/high.mp4"): _http_resp(200, MP4_BYTES),
+        ("pbs.twimg.com", "/thumb/BBB.jpg"): _http_resp(200, PNG_BYTES),
+    })
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r = _post_url_capture(
+        client,
+        {"platform": "twitter", "id": "1790000000000000555", "author": "x_user", "posted_at": 1717675200},
+        [
+            {"url": "https://pbs.twimg.com/media/AAA.jpg?name=orig"},
+            {"url": "https://video.twimg.com/high.mp4", "poster": "https://pbs.twimg.com/thumb/BBB.jpg"},
+        ],
+        headers={**H, "Origin": "https://x.com"},
+    )
+    assert r.status_code == 200, r.get_json()
+    rows = _media_rows("twitter:1790000000000000555")
+    assert [row["kind"] for row in rows] == ["image", "video"]
+    assert os.path.basename(rows[1]["poster_path"]) == "1790000000000000555_2_poster.png"
+
+
+@pytest.mark.parametrize("platform,bad_url", [
+    ("instagram", "http://scontent.cdninstagram.com/v.mp4"),
+    ("instagram", "https://scontent.cdninstagram.com:8443/v.mp4"),
+    ("instagram", "https://user:pass@scontent.cdninstagram.com/v.mp4"),
+    ("instagram", "https://evilcdninstagram.com/v.mp4"),
+    ("instagram", "https://cdninstagram.com/v.mp4"),
+    ("instagram", "https://i.redd.it/abc.jpg"),
+    ("instagram", "https://127.0.0.1/v.mp4"),
+    ("reddit", "https://evil.i.redd.it/abc.jpg"),
+    ("twitter", "https://evil.twimg.com/v.mp4"),
+    ("bluesky", "https://bsky.app/img.jpg"),
+])
+def test_url_capture_rejects_disallowed_urls_before_network(env, client, monkeypatch, platform, bad_url):
+    called = []
+    fetcher, _, _ = _make_fetcher({})
+    fetcher.resolve = lambda *a: called.append(a) or []
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    pid = "UrlBad12345" if platform == "instagram" else VALID_IDS[platform]
+    r = _post_url_capture(client, {"platform": platform, "id": pid}, [{"url": bad_url}])
+    assert r.status_code == 400
+    assert called == []
+
+
+@pytest.mark.parametrize("bad_ip", ["127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1"])
+def test_url_capture_blocks_non_public_ips(env, client, monkeypatch, bad_ip):
+    fetcher, sent, _ = _make_fetcher(
+        {("i.redd.it", "/abc.jpg"): _http_resp(200, JPEG_BYTES)},
+        ips={"i.redd.it": bad_ip},
+    )
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r = _post_url_capture(
+        client,
+        {"platform": "reddit", "id": "1abc2de"},
+        [{"url": "https://i.redd.it/abc.jpg"}],
+        headers={**H, "Origin": "https://www.reddit.com"},
+    )
+    assert r.status_code == 400
+    assert "not public" in r.get_json()["error"]
+    assert sent == []
+
+
+def test_url_capture_blocks_redirect_off_allowlist_and_cleans_up(env, client, monkeypatch):
+    fetcher, _, _ = _make_fetcher({
+        ("scontent.cdninstagram.com", "/v.mp4"): _http_resp(
+            302, b"", {"Location": "https://evil.example/v.mp4"},
+        ),
+    })
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r = _post_url_capture(
+        client,
+        {"platform": "instagram", "id": "UrlRedir123"},
+        [{"url": "https://scontent.cdninstagram.com/v.mp4"}],
+    )
+    assert r.status_code == 400
+    assert "disallowed media host" in r.get_json()["error"]
+    assert not any(files for _, _, files in os.walk(env["media"]))
+
+
+def test_url_capture_enforces_size_limit_and_rejects_non_media(env, client, monkeypatch):
+    fetcher, _, _ = _make_fetcher({
+        ("cdn.bsky.app", "/img/big.jpg"): _http_resp(200, JPEG_BYTES + b"\0" * 500),
+        ("cdn.bsky.app", "/img/html.jpg"): _http_resp(200, b"<html>not an image</html>"),
+    })
+    fetcher.max_bytes = 100
+    monkeypatch.setattr(save_capture, "MEDIA_FETCHER", fetcher)
+
+    r_big = _post_url_capture(
+        client,
+        {"platform": "bluesky", "id": "3kxyz234567ab"},
+        [{"url": "https://cdn.bsky.app/img/big.jpg"}],
+        headers={**H, "Origin": "https://bsky.app"},
+    )
+    assert r_big.status_code == 400
+    assert "size limit" in r_big.get_json()["error"]
+
+    fetcher.max_bytes = save_capture.MAX_FILE_BYTES
+    r_html = _post_url_capture(
+        client,
+        {"platform": "bluesky", "id": "3kxyz234567ab"},
+        [{"url": "https://cdn.bsky.app/img/html.jpg"}],
+        headers={**H, "Origin": "https://bsky.app"},
+    )
+    assert r_html.status_code == 400
+    assert "unsupported media" in r_html.get_json()["error"]
+    assert _staging_left(env) == []

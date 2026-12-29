@@ -619,8 +619,22 @@ def save_post():
 @app.post("/api/save/capture")
 def save_capture_post():
     """Save one post captured directly from the browser (save_capture.py):
-    multipart/form-data with JSON ``meta``, one or more ``file`` uploads, and
-    optional ``poster_<n>`` thumbnails for video items."""
+    either JSON ``{ meta, media: [{ url, poster? }, ...] }`` (the backend
+    streams the allowlisted CDN URLs directly so large videos never pass
+    through the userscript manager) or multipart/form-data with JSON
+    ``meta``, one or more ``file`` uploads, and optional ``poster_<n>``
+    thumbnails for video items."""
+    if request.is_json:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+        try:
+            post, already = save_capture.ingest_urls(body.get("meta"), body.get("media"))
+        except save_capture.BadCapture as e:
+            return jsonify({"ok": False, "error": str(e)}), 400
+        except OSError as e:
+            return jsonify({"ok": False, "error": f"could not save captured files: {e.strerror or e}"}), 500
+        return jsonify({"ok": True, "have": True, "captured": not already, "post": post}), 200
     # Werkzeug spools every part to a temp file before the route sees one:
     # the whole body and its number of parts are capped first (413).
     request.max_content_length = save_capture.MAX_BODY_BYTES
